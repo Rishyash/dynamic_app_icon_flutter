@@ -360,9 +360,6 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: isSelected
-            ? Theme.of(context).colorScheme.primaryContainer
-            : Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isSelected
@@ -372,6 +369,9 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
         ),
       ),
       child: ListTile(
+        tileColor: isSelected
+            ? Theme.of(context).colorScheme.primaryContainer
+            : Theme.of(context).cardColor,
         leading: Container(
           width: 40,
           height: 40,
@@ -411,9 +411,6 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
     final isSelected = _currentIcon == null;
     return Container(
       decoration: BoxDecoration(
-        color: isSelected
-            ? Theme.of(context).colorScheme.primaryContainer
-            : Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isSelected
@@ -423,6 +420,9 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
         ),
       ),
       child: ListTile(
+        tileColor: isSelected
+            ? Theme.of(context).colorScheme.primaryContainer
+            : Theme.of(context).cardColor,
         leading: Container(
           width: 40,
           height: 40,

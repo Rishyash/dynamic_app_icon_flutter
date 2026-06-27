@@ -9,12 +9,18 @@ let package = Package(
     products: [
         .library(name: "dynamic-app-icon-flutter-plus", targets: ["dynamic_app_icon_flutter_plus"]),
     ],
-    dependencies: [],
+    dependencies: [
+        .package(name: "FlutterFramework", path: "../FlutterFramework"),
+    ],
     targets: [
         .target(
             name: "dynamic_app_icon_flutter_plus",
-            dependencies: [],
-            path: "Classes"
+            dependencies: [
+                .product(name: "FlutterFramework", package: "FlutterFramework"),
+            ],
+            resources: [
+                .process("Resources/PrivacyInfo.xcprivacy"),
+            ]
         ),
     ]
 )

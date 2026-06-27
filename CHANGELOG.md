@@ -1,3 +1,10 @@
+## 1.0.1
+* Fixed Swift Package Manager (SPM) support that was not detected by Flutter in 1.0.0
+  * Moved `Package.swift` to the Flutter-required `ios/dynamic_app_icon_flutter_plus/` path
+  * Moved Swift sources and `PrivacyInfo.xcprivacy` into the SPM `Sources/` layout (shared with CocoaPods)
+  * Declared the `FlutterFramework` SPM dependency required by Flutter 3.44+
+* CocoaPods support retained for full backwards compatibility
+
 ## 1.0.0
 * Added Swift Package Manager (SPM) support for iOS — resolves Flutter SPM compatibility warning
 * CocoaPods support retained for full backwards compatibility

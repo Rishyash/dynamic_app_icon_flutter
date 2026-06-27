@@ -31,7 +31,7 @@ Add this to your package's `pubspec.yaml` file:
 
 ```yaml
 dependencies:
-  dynamic_app_icon_flutter_plus: ^0.0.1
+  dynamic_app_icon_flutter_plus: ^1.0.1
 ```
 
 Then run:
@@ -387,6 +387,15 @@ Add alternate icons configuration to your `Info.plist`. **Important:** You must 
 - Icon files must be placed in the `App Icon` folder within your Runner directory
 - Provide both @2x and @3x versions for each alternate icon
 
+#### Build System (Swift Package Manager & CocoaPods)
+
+This plugin supports **both** of Flutter's iOS build systems, so no extra setup is needed either way:
+
+- **Swift Package Manager (SPM)** — fully supported (since `1.0.1`). If you've enabled SPM (`flutter config --enable-swift-package-manager`), the plugin is resolved as a Swift package and you will **not** see the *"does not support Swift Package Manager"* warning.
+- **CocoaPods** — still fully supported as the default/fallback. No changes required for existing projects.
+
+> ℹ️ If you previously used `1.0.0` and saw the SPM compatibility warning, upgrade to `1.0.1` — the Swift package layout was corrected so Flutter now detects it.
+
 ---
 
 ## Complete Example 💡
@@ -493,6 +502,9 @@ The plugin uses iOS's alternate app icons feature:
 - **Android**: The icon change happens immediately
 - **iOS**: Changing icons may show a system alert (can be suppressed with `showAlert: false`)
 - **iOS**: Requires iOS 10.3 or later
+- **iOS Simulator**: Changing the icon often fails on the Simulator with `PlatformException(Failed to set icon, ... Resource temporarily unavailable)`. This is a known iOS **Simulator** bug (POSIX `EAGAIN`), not a plugin issue — **test alternate icons on a real device**, where it works as expected.
+- **iOS**: `showAlert: false` uses a private API to suppress the alert. This is fine for testing and personal builds, but may lead to **App Store rejection** — keep `showAlert: true` for production releases.
+- **iOS**: Works with both Swift Package Manager and CocoaPods (no extra configuration needed).
 - All activity aliases (Android) must target the same MainActivity
 - Only one icon can be active at a time
 
