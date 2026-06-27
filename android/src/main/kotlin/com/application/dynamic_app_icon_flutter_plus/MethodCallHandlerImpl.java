@@ -66,7 +66,7 @@ class MethodCallHandlerImpl implements MethodChannel.MethodCallHandler {
     intent.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
     intent.setPackage(packageName);
     
-    List<ResolveInfo> resolveInfos = pm.queryIntentActivities(intent, PackageManager.GET_DISABLED_COMPONENTS);
+    List<ResolveInfo> resolveInfos = pm.queryIntentActivities(intent, PackageManager.MATCH_DISABLED_COMPONENTS);
     
     String mainActivityName = packageName + MAIN_ACTIVITY_SUFFIX;
     String defaultAliasName = packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX;

@@ -1,3 +1,10 @@
+## 2.0.0
+* **BREAKING:** Migrated the Android plugin to Flutter's built-in Kotlin support and raised the minimum Flutter version to `3.44.0`.
+  * The plugin no longer applies the Kotlin Gradle Plugin (`kotlin-android`), which would otherwise break builds on Android Gradle Plugin (AGP) 9.0+. See the [migration guide](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors).
+  * Replaced the deprecated `kotlinOptions` block with the `kotlin { compilerOptions { jvmTarget } }` DSL.
+  * Bumped the Android toolchain to AGP `9.0.1`, Kotlin `2.3.20`, and Java `17`.
+* Updated the example app to built-in Kotlin and bumped Gradle (`9.1.0`), AGP (`9.0.1`), and Kotlin (`2.3.20`) to clear Flutter 3.44 deprecation warnings.
+
 ## 1.0.1
 * Fixed Swift Package Manager (SPM) support that was not detected by Flutter in 1.0.0
   * Moved `Package.swift` to the Flutter-required `ios/dynamic_app_icon_flutter_plus/` path

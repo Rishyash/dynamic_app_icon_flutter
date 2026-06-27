@@ -25,13 +25,21 @@ A Flutter plugin for dynamically changing app icons on Android and iOS.
 - 🚀 **No Hardcoding**: Fully dynamic, client-driven configuration
 - 📱 **Cross-Platform**: Works seamlessly on both Android and iOS
 
+## Requirements ✅
+
+- **Flutter:** `>=3.44.0` (`2.0.0` and later)
+- **Android:** Uses Flutter's [built-in Kotlin](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin), so the plugin no longer applies the Kotlin Gradle Plugin and builds cleanly on **Android Gradle Plugin (AGP) 9.0+**. `minSdk 24`.
+- **iOS:** iOS 10.3+ (Swift Package Manager and CocoaPods both supported).
+
+> Still on Flutter `<3.44`? Pin `dynamic_app_icon_flutter_plus: ^1.0.1` — the `1.x` line keeps the older Gradle setup.
+
 ## Installation
 
 Add this to your package's `pubspec.yaml` file:
 
 ```yaml
 dependencies:
-  dynamic_app_icon_flutter_plus: ^1.0.1
+  dynamic_app_icon_flutter_plus: ^2.0.0
 ```
 
 Then run:
