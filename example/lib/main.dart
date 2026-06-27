@@ -52,17 +52,43 @@ class IconSelectorScreen extends StatefulWidget {
   State<IconSelectorScreen> createState() => _IconSelectorScreenState();
 }
 
-class _IconSelectorScreenState extends State<IconSelectorScreen> {
+class _IconSelectorScreenState extends State<IconSelectorScreen>
+    with WidgetsBindingObserver {
   bool _isSupported = false;
   bool _isLoading = true;
   List<String> _availableIcons = [];
   String? _currentIcon;
   bool _isChangingIcon = false;
 
+  /// Toggles between the two Android swap strategies so you can test both:
+  /// - `true`  → deferred: queued now, applied when the app is backgrounded
+  ///   (launcher-safe; flushed from [didChangeAppLifecycleState] below).
+  /// - `false` → immediate: the original behavior, swapped right away.
+  /// Has no effect on iOS (always synchronous).
+  bool _deferUntilBackground = true;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // On Android the icon swap is deferred until the app is backgrounded to
+    // avoid the OEM-launcher "kick to home" behaviour. Flushing it here applies
+    // the queued change the moment the user leaves the app (e.g. presses Home).
+    // No-op on iOS.
+    if (state == AppLifecycleState.paused) {
+      DynamicAppIconFlutterPlus.applyPendingIcon();
+    }
   }
 
   Future<void> _loadData() async {
@@ -103,16 +129,23 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
     });
 
     try {
-      await DynamicAppIconFlutterPlus.setAlternateIconName(iconName);
+      // Strategy is driven by the toggle. In deferred mode the actual swap is
+      // flushed from didChangeAppLifecycleState below when the app backgrounds;
+      // in immediate mode it happens right here.
+      await DynamicAppIconFlutterPlus.setAlternateIconName(
+        iconName,
+        deferUntilBackground: _deferUntilBackground,
+      );
       await _loadData();
 
       if (mounted) {
+        final label = iconName ?? 'Default';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              iconName == null
-                  ? 'Default icon restored'
-                  : 'Icon changed to "$iconName"',
+              _deferUntilBackground
+                  ? '"$label" selected — applies when you leave the app'
+                  : '"$label" applied immediately',
             ),
             backgroundColor: Colors.green,
             behavior: SnackBarBehavior.floating,
@@ -167,6 +200,10 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
                   _buildCurrentIconCard(),
                   const SizedBox(height: 16),
 
+                  // Swap Strategy Toggle (Android)
+                  if (_isSupported) _buildStrategyCard(),
+                  if (_isSupported) const SizedBox(height: 16),
+
                   // Available Icons Card
                   if (_isSupported) _buildAvailableIconsCard(),
                 ],
@@ -219,6 +256,31 @@ class _IconSelectorScreenState extends State<IconSelectorScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStrategyCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: SwitchListTile(
+          value: _deferUntilBackground,
+          onChanged: _isChangingIcon
+              ? null
+              : (value) => setState(() => _deferUntilBackground = value),
+          secondary: Icon(
+            _deferUntilBackground ? Icons.schedule : Icons.bolt,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          title: const Text('Defer swap until backgrounded'),
+          subtitle: Text(
+            _deferUntilBackground
+                ? 'Launcher-safe: applies when you leave the app (avoids OEM kick-to-home)'
+                : 'Immediate: applies instantly (original behavior)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ),
     );

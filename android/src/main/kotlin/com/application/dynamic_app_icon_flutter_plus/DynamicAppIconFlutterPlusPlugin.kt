@@ -10,6 +10,14 @@ class DynamicAppIconFlutterPlusPlugin : FlutterPlugin {
   
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     setupChannel(binding.binaryMessenger, binding.applicationContext)
+    // Recovery: if a swap was queued but the process was killed before the deferred service or the
+    // lifecycle-pause flush could run it, apply it now on the next launch so the persisted pending
+    // state never permanently diverges from the launcher's actual icon.
+    try {
+      IconSwapper.applyPendingIfAny(binding.applicationContext)
+    } catch (e: Exception) {
+      // Best-effort; a failed recovery must not block plugin attach.
+    }
   }
   
   override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {

@@ -39,7 +39,7 @@ Add this to your package's `pubspec.yaml` file:
 
 ```yaml
 dependencies:
-  dynamic_app_icon_flutter_plus: ^2.0.0
+  dynamic_app_icon_flutter_plus: ^2.1.0
 ```
 
 Then run:
@@ -138,13 +138,14 @@ print('Available icons: $availableIcons');
 
 ---
 
-### `setAlternateIconName(iconName, {showAlert})`
+### `setAlternateIconName(iconName, {showAlert, deferUntilBackground})`
 
 Set the app icon to the specified alternate icon, or restore the default icon.
 
 **Parameters:**
 - `iconName` (`String?`): The name of the icon to set, or `null` to restore the default icon
 - `showAlert` (`bool`, optional): iOS only - Whether to show the system alert when changing icons. Defaults to `true`.
+- `deferUntilBackground` (`bool`, optional): **Android only** - When `true`, the swap is queued and applied once the app is backgrounded instead of immediately. This avoids the "kick to home" some OEM launchers trigger (see [Deferred icon swap on Android](#deferred-icon-swap-on-android-) below). Defaults to `false` (immediate swap, original behavior). No effect on iOS.
 
 **Returns:** `Future<void>`
 
@@ -152,22 +153,58 @@ Set the app icon to the specified alternate icon, or restore the default icon.
 
 **Example:**
 ```dart
-// Set an alternate icon
+// Set an alternate icon (applies immediately)
 await DynamicAppIconFlutterPlus.setAlternateIconName('dark');
 
 // Set icon without alert on iOS (use at your own risk)
 await DynamicAppIconFlutterPlus.setAlternateIconName('light', showAlert: false);
+
+// Android: queue the swap and apply it when the app is backgrounded
+await DynamicAppIconFlutterPlus.setAlternateIconName('dark', deferUntilBackground: true);
 
 // Restore default icon
 await DynamicAppIconFlutterPlus.setAlternateIconName(null);
 ```
 
 **Platform Behavior:**
-- **Android**: Enables the corresponding activity alias and disables others
+- **Android**: Enables the corresponding activity alias and disables others. With `deferUntilBackground: true` this is deferred until the app leaves the foreground.
 - **iOS**: Changes the app icon using `UIApplication.setAlternateIconName()`
 
 **iOS Alert Suppression:**
 The `showAlert` parameter uses a private API on iOS to suppress the system alert. Use this at your own risk as it may break in future iOS versions.
+
+---
+
+### `applyPendingIcon()`
+
+**Android only.** Immediately apply an icon swap that was queued with `setAlternateIconName(..., deferUntilBackground: true)`. Call it when your app moves to the background so the swap takes effect right away (e.g. the instant the user presses Home) rather than waiting until the task is removed from recents. Safe to call when there is no pending change. No-op on iOS.
+
+**Returns:** `Future<void>`
+
+**Example:**
+```dart
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      DynamicAppIconFlutterPlus.applyPendingIcon();
+    }
+  }
+  // ...
+}
+```
 
 ---
 
@@ -406,6 +443,47 @@ This plugin supports **both** of Flutter's iOS build systems, so no extra setup 
 
 ---
 
+## Deferred icon swap on Android 📲
+
+On Android, swapping the icon enables/disables an `activity-alias`, which fires a `PACKAGE_CHANGED` broadcast. Several OEM launchers (MIUI, EMUI/HarmonyOS, OneUI, ColorOS) react to that broadcast while your app is in the **foreground** by refreshing and **kicking the user back to the home screen** mid-session.
+
+To avoid this, you can defer the swap until the app is backgrounded:
+
+```dart
+// 1. Queue the swap instead of applying it immediately
+await DynamicAppIconFlutterPlus.setAlternateIconName('dark', deferUntilBackground: true);
+
+// 2. Flush it the moment the app goes to background (recommended)
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      DynamicAppIconFlutterPlus.applyPendingIcon();
+    }
+  }
+}
+```
+
+**How the deferred path behaves:**
+- The queued change is applied when the app is backgrounded via `applyPendingIcon()`, or — if you don't call it — when the user swipes the app from recents (handled by an internal `DynamicAppIconService`), or on the next app launch as a fallback if the process was killed first.
+- `getAlternateIconName()` returns the **pending** value immediately, so your UI reflects the user's choice even before the swap physically happens.
+
+**This is opt-in.** Leave `deferUntilBackground` at its default (`false`) to keep the original immediate-swap behavior. `applyPendingIcon()` is a no-op on iOS, so it's safe to call unconditionally in cross-platform code.
+
+---
+
 ## Complete Example 💡
 
 Here's a complete example showing how to build an icon selector:
@@ -507,7 +585,7 @@ The plugin uses iOS's alternate app icons feature:
 ## Notes ⚠️
 
 - **Android**: After changing the icon, users may need to go to the home screen to see the change
-- **Android**: The icon change happens immediately
+- **Android**: The icon change happens immediately by default. Pass `deferUntilBackground: true` to delay it until the app is backgrounded and avoid the OEM-launcher "kick to home" — see [Deferred icon swap on Android](#deferred-icon-swap-on-android-)
 - **iOS**: Changing icons may show a system alert (can be suppressed with `showAlert: false`)
 - **iOS**: Requires iOS 10.3 or later
 - **iOS Simulator**: Changing the icon often fails on the Simulator with `PlatformException(Failed to set icon, ... Resource temporarily unavailable)`. This is a known iOS **Simulator** bug (POSIX `EAGAIN`), not a plugin issue — **test alternate icons on a real device**, where it works as expected.

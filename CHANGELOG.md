@@ -1,3 +1,11 @@
+## 2.1.0
+* **Android:** Added an opt-in deferred icon swap to avoid the "kick to home" some OEM launchers (MIUI, EMUI, OneUI, ColorOS) trigger when `setComponentEnabledSetting` runs while the app is foregrounded.
+  * `setAlternateIconName` gains a `deferUntilBackground` flag (defaults to `false`). When `false`, the icon swaps immediately as before — this release is a **drop-in upgrade** with no behavior change unless you opt in.
+  * When `deferUntilBackground: true`, the swap is queued and applied once the app is backgrounded. The change is performed by a small `DynamicAppIconService` on `onTaskRemoved`/`onDestroy` (swipe-to-close), and recovered on next launch if the process was killed before it could run.
+  * New `applyPendingIcon()` method — call it from your lifecycle handler on `AppLifecycleState.paused` so a deferred swap applies the moment the user leaves the app (e.g. presses Home) instead of waiting for the task to be removed. No-op on iOS.
+* **iOS:** Behavior unchanged — icon swaps remain synchronous; `deferUntilBackground` and `applyPendingIcon()` are no-ops.
+* Updated the example app with a toggle to demonstrate both the immediate and deferred swap strategies.
+
 ## 2.0.0
 * **BREAKING:** Migrated the Android plugin to Flutter's built-in Kotlin support and raised the minimum Flutter version to `3.44.0`.
   * The plugin no longer applies the Kotlin Gradle Plugin (`kotlin-android`), which would otherwise break builds on Android Gradle Plugin (AGP) 9.0+. See the [migration guide](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors).

@@ -1,6 +1,6 @@
 name: dynamic_app_icon_flutter_plus
 description: "Dynamic App Icon for Flutter enables Flutter apps to change their launcher icon at runtime, ideal for branding updates, seasonal themes, and feature-based icon switching."
-version: 2.0.0
+version: 2.1.0
 repository: https://github.com/Rishyash/dynamic_app_icon_flutter.git
 license: MIT
 
