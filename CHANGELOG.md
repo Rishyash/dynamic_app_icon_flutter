@@ -1,3 +1,9 @@
+## 2.2.0
+* **Android:** The plugin no longer disables `MainActivity` when an alternate icon is active. Previously the main activity was treated as the "default icon" and toggled off on every swap, which (1) crashed on flavors with an `applicationIdSuffix` (`Component class <suffix>.MainActivity does not exist`) and (2) broke deep links / App Links / notification taps while an alternate icon was active, because `MainActivity` owns those intent-filters.
+  * The default launcher entry now lives on a dedicated `${applicationId}.MainActivity.default` `activity-alias`. `MainActivity` is never enabled/disabled by the plugin, so its deep-link intent-filters always stay live.
+  * Restoring the default icon re-enables the `.default` alias; `getCurrentIconName()` now reports the default when `.default` is enabled and self-heals it if no alias is enabled.
+  * **Migration:** move the `MAIN`/`LAUNCHER` `<intent-filter>` off `MainActivity` onto a new `.default` alias (`android:enabled="true"`). Add a `src/debug/AndroidManifest.xml` overlay that puts the `LAUNCHER` filter back on `MainActivity` and disables `.default`, so `flutter run` (which only inspects `<activity>`, never `<activity-alias>`) keeps working. See the README and the `example/` app.
+
 ## 2.1.0
 * **Android:** Added an opt-in deferred icon swap to avoid the "kick to home" some OEM launchers (MIUI, EMUI, OneUI, ColorOS) trigger when `setComponentEnabledSetting` runs while the app is foregrounded.
   * `setAlternateIconName` gains a `deferUntilBackground` flag (defaults to `false`). When `false`, the icon swaps immediately as before — this release is a **drop-in upgrade** with no behavior change unless you opt in.

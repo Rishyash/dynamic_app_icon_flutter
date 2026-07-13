@@ -10,9 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Encapsulates the "full reset" component-toggle algorithm: disable MainActivity and every
- * activity-alias under {@code ${applicationId}.MainActivity.*}, then enable exactly one. Used both
- * by the immediate MethodChannel path (for reads / iOS-parity behaviour) and by the deferred
+ * Encapsulates the "full reset" component-toggle algorithm: disable the {@code .default} alias and
+ * every activity-alias under {@code ${applicationId}.MainActivity.*}, then enable exactly one. The
+ * real {@code MainActivity} is never toggled — it owns the deep-link/App Link intent-filters and
+ * must stay enabled, so the launcher entry lives on a dedicated {@code .default} alias instead. Used
+ * both by the immediate MethodChannel path (for reads / iOS-parity behaviour) and by the deferred
  * service path that fires from onTaskRemoved.
  */
 final class IconSwapper {
@@ -96,30 +98,26 @@ final class IconSwapper {
   }
 
   /**
-   * Returns the suffix of the currently-enabled alias, or null if MainActivity itself is the active
-   * launcher entry (= default icon).
+   * Returns the suffix of the currently-enabled alternate alias, or null when the default icon is
+   * active (the {@code .default} alias is enabled). MainActivity is never inspected here — it stays
+   * permanently enabled to keep deep links working, so it can no longer signal the active icon.
    */
   static String getCurrentIconName(Context context) {
     PackageManager pm = context.getPackageManager();
     String packageName = context.getPackageName();
 
-    ComponentName mainActivity = new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX);
-    int mainState = pm.getComponentEnabledSetting(mainActivity);
-    if (mainState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        || mainState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
-      return null;
-    }
-
+    ComponentName defaultComponent =
+        new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
     try {
-      ComponentName defaultComponent =
-          new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
       pm.getActivityInfo(defaultComponent, 0);
       int defaultState = pm.getComponentEnabledSetting(defaultComponent);
-      if (defaultState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+      if (defaultState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+          || defaultState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
         return null;
       }
     } catch (PackageManager.NameNotFoundException ignored) {
-      // No `.default` alias declared — that's fine, MainActivity is the default.
+      // No `.default` alias declared (e.g. the debug overlay) — MainActivity is the default entry.
+      return null;
     }
 
     for (String iconName : getAvailableIcons(context)) {
@@ -130,36 +128,42 @@ final class IconSwapper {
         return iconName;
       }
     }
+
+    // No alias is enabled — inconsistent state (e.g. a half-applied swap). Self-heal by restoring
+    // the default alias so the app keeps a launcher entry, then report the default icon.
+    pm.setComponentEnabledSetting(
+        defaultComponent,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        PackageManager.DONT_KILL_APP);
     return null;
   }
 
   /**
-   * Full-reset swap: disable MainActivity + all aliases, then enable the target (or re-enable
-   * MainActivity if iconName is null/empty). Safe to call from any thread.
+   * Full-reset swap: disable the {@code .default} alias and every alternate alias, then enable the
+   * target (or re-enable {@code .default} when iconName is null/empty). The real MainActivity is
+   * never toggled, so its deep-link intent-filters stay live. Safe to call from any thread.
    */
   static void applyIcon(Context context, String iconName) {
     PackageManager pm = context.getPackageManager();
     String packageName = context.getPackageName();
     List<String> availableIcons = getAvailableIcons(context);
 
-    ComponentName mainActivity = new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX);
     ComponentName defaultComponent =
         new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
 
+    // Disable the default alias plus every alternate alias. MainActivity is intentionally left
+    // untouched — it holds the deep-link/App Link intent-filters and must never be disabled.
+    boolean hasDefaultAlias = false;
     try {
       pm.getActivityInfo(defaultComponent, 0);
+      hasDefaultAlias = true;
       pm.setComponentEnabledSetting(
           defaultComponent,
           PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
           PackageManager.DONT_KILL_APP);
     } catch (PackageManager.NameNotFoundException ignored) {
-      // No `.default` alias — nothing to disable.
+      // No `.default` alias (e.g. the debug overlay) — nothing to disable.
     }
-
-    pm.setComponentEnabledSetting(
-        mainActivity,
-        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-        PackageManager.DONT_KILL_APP);
 
     for (String availableIcon : availableIcons) {
       ComponentName iconComponent =
@@ -171,10 +175,12 @@ final class IconSwapper {
     }
 
     if (iconName == null || iconName.isEmpty()) {
-      pm.setComponentEnabledSetting(
-          mainActivity,
-          PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-          PackageManager.DONT_KILL_APP);
+      if (hasDefaultAlias) {
+        pm.setComponentEnabledSetting(
+            defaultComponent,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP);
+      }
       return;
     }
 

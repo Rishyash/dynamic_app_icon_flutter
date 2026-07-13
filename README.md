@@ -216,7 +216,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
 Add activity aliases for each alternate icon. The plugin automatically discovers all aliases following the pattern: `package.MainActivity.iconName`
 
-**Important:** The main activity must have `exported="true"` and a launcher intent-filter to serve as the default icon.
+**Important:** Do **not** put the `LAUNCHER` intent-filter on `MainActivity`. The plugin never enables/disables `MainActivity`, so it keeps any deep-link / App Link intent-filters working at all times. Instead, the default icon lives on a dedicated `.default` activity-alias (`android:enabled="true"`), which the plugin toggles off when an alternate icon is active. Every alias — including `.default` — must have `exported="true"` and a `MAIN`/`LAUNCHER` intent-filter.
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -224,17 +224,29 @@ Add activity aliases for each alternate icon. The plugin automatically discovers
         android:label="Your App Name"
         android:icon="@mipmap/ic_launcher">
         
-        <!-- Main Activity - Used as default icon launcher -->
+        <!-- Main Activity - NO launcher intent-filter here. Keep only your deep-link /
+             App Link intent-filters (if any); the plugin never disables this activity. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme">
+            <!-- e.g. your deep-link filters go here, and they keep working across icon swaps -->
+        </activity>
+        
+        <!-- Default icon - owns the LAUNCHER entry, enabled by default -->
+        <activity-alias
+            android:name="com.example.yourapp.MainActivity.default"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
         
         <!-- Alternate icon 1 -->
         <activity-alias
@@ -266,6 +278,29 @@ Add activity aliases for each alternate icon. The plugin automatically discovers
     </application>
 </manifest>
 ```
+
+> **`flutter run` needs a debug overlay.** The Flutter tool only inspects `<activity>` elements — never `<activity-alias>` — to decide what to launch, so with the `LAUNCHER` filter living on `.default`, `flutter run` fails with *"package identifier or launch activity not found"*. Fix it with a debug-only overlay that merges the launcher back onto `MainActivity` and disables `.default` (so you don't get two icons in the drawer). Create `android/app/src/debug/AndroidManifest.xml`:
+>
+> ```xml
+> <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+>     xmlns:tools="http://schemas.android.com/tools">
+>     <application>
+>         <activity android:name=".MainActivity" android:exported="true">
+>             <intent-filter>
+>                 <action android:name="android.intent.action.MAIN"/>
+>                 <category android:name="android.intent.category.LAUNCHER"/>
+>             </intent-filter>
+>         </activity>
+>         <activity-alias
+>             android:name="com.example.yourapp.MainActivity.default"
+>             android:targetActivity=".MainActivity"
+>             android:enabled="false"
+>             tools:replace="android:enabled" />
+>     </application>
+> </manifest>
+> ```
+>
+> Because of this overlay, icon swaps do **not** visually reflect under `flutter run` (debug). Test icon swapping from a release/profile build installed via ADB.
 
 #### 2. Create Icon Resources
 
@@ -567,10 +602,10 @@ For a complete example with a beautiful UI, check out the [example](example) dir
 ### Android
 
 The plugin uses Android's activity aliases feature:
-1. Each alternate icon is configured as an `activity-alias` targeting the main activity
+1. Each icon — including the default — is configured as an `activity-alias` targeting the main activity (`.default`, plus one per alternate icon)
 2. The plugin dynamically discovers all aliases from `AndroidManifest.xml`
-3. When changing icons, it enables the target alias and disables others
-4. The main activity serves as the default icon launcher
+3. When changing icons, it enables the target alias and disables others (including `.default`); restoring the default re-enables `.default`
+4. `MainActivity` is never enabled/disabled, so its deep-link / App Link intent-filters keep working regardless of which icon is active
 
 ### iOS
 

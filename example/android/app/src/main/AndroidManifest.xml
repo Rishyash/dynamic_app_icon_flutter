@@ -20,11 +20,24 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
         </activity>
+      <!-- Default icon launcher entry. The MainActivity above intentionally has NO launcher
+           intent-filter so the plugin never has to disable it (disabling it would break deep
+           links). This alias owns the LAUNCHER filter for the default icon and is the one toggled
+           off when an alternate icon is active. -->
+      <activity-alias
+          android:name="com.application.dynamic_app_icon_flutter_plus_example.MainActivity.default"
+          android:targetActivity=".MainActivity"
+          android:exported="true"
+          android:icon="@mipmap/ic_launcher"
+          android:label="dynamic_app_icon_flutter_plus_example"
+          android:enabled="true">
+        <intent-filter>
+          <action android:name="android.intent.action.MAIN"/>
+          <category android:name="android.intent.category.LAUNCHER"/>
+        </intent-filter>
+      </activity-alias>
+
       <!-- Alternate icon 1 - Use any name you want! -->
       <activity-alias
           android:name="com.application.dynamic_app_icon_flutter_plus_example.MainActivity.dark"
