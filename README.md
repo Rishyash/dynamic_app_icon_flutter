@@ -39,7 +39,7 @@ Add this to your package's `pubspec.yaml` file:
 
 ```yaml
 dependencies:
-  dynamic_app_icon_flutter_plus: ^2.1.0
+  dynamic_app_icon_flutter_plus: ^2.2.0
 ```
 
 Then run:
@@ -216,26 +216,37 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
 Add activity aliases for each alternate icon. The plugin automatically discovers all aliases following the pattern: `package.MainActivity.iconName`
 
-**Important:** The main activity must have `exported="true"` and a launcher intent-filter to serve as the default icon.
+**Important — the launcher entry belongs on a dedicated `.default` alias, not on `MainActivity`.** Give `MainActivity` itself no `MAIN`/`LAUNCHER` intent-filter; put that filter on a `package.MainActivity.default` activity-alias instead (`enabled="true"`). This way `MainActivity` is never disabled while icons are being swapped, so its deep links / App Links / notification-tap handling keep working no matter which icon is active, and swapping never touches the one component every launcher entry depends on. (Older `2.x` manifests that still put the launcher intent-filter directly on `MainActivity` keep working unchanged — the plugin falls back to toggling `MainActivity` in that case — but the `.default` alias is the recommended setup for new integrations.)
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:label="Your App Name"
         android:icon="@mipmap/ic_launcher">
-        
-        <!-- Main Activity - Used as default icon launcher -->
+
+        <!-- Main Activity - no launcher intent-filter here; add any deep-link/App-Link
+             intent-filters instead. It is never disabled during an icon swap. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme">
+        </activity>
+
+        <!-- Default icon - owns the launcher (MAIN/LAUNCHER) entry -->
+        <activity-alias
+            android:name="com.example.yourapp.MainActivity.default"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
-        
+        </activity-alias>
+
         <!-- Alternate icon 1 -->
         <activity-alias
             android:name="com.example.yourapp.MainActivity.dark"
@@ -266,6 +277,8 @@ Add activity aliases for each alternate icon. The plugin automatically discovers
     </application>
 </manifest>
 ```
+
+**`flutter run` note:** Flutter's tooling launches `MainActivity` directly by reading `<activity>` elements in the manifest — it doesn't resolve `activity-alias` entries, so a debug build with only the manifest above won't have a launchable component for `flutter run`/`flutter attach`. Add a debug-only overlay at `android/app/src/debug/AndroidManifest.xml` that restores the launcher intent-filter on `MainActivity` and disables `.default` (see [`example/android/app/src/debug/AndroidManifest.xml`](example/android/app/src/debug/AndroidManifest.xml) for a working version using `tools:replace="android:enabled"`). Release/profile builds use the manifest above unchanged.
 
 #### 2. Create Icon Resources
 
@@ -569,8 +582,18 @@ For a complete example with a beautiful UI, check out the [example](example) dir
 The plugin uses Android's activity aliases feature:
 1. Each alternate icon is configured as an `activity-alias` targeting the main activity
 2. The plugin dynamically discovers all aliases from `AndroidManifest.xml`
-3. When changing icons, it enables the target alias and disables others
-4. The main activity serves as the default icon launcher
+3. When changing icons, it **enables the target alias first, then disables the others** — never the
+   reverse — so there's no window where the app has zero enabled launcher components. That
+   matters because a swap can be deferred all the way to `onTaskRemoved`/`onDestroy` (see
+   [Deferred icon swap on Android](#deferred-icon-swap-on-android-)), which is exactly when the OS
+   is most likely to kill the process; the old disable-then-enable order risked leaving the app
+   with no launchable component (only reachable via "App info" → uninstall) if the process died
+   mid-swap.
+4. If a `.default` activity-alias is declared, it owns the launcher entry and `MainActivity` is
+   never disabled by a swap, keeping deep links / App Links / notification handling live
+   regardless of the active icon. Without a `.default` alias, `MainActivity` itself serves as the
+   default icon launcher (legacy behavior, still supported).
+5. A self-healing check re-enables the default component if a swap somehow leaves nothing enabled.
 
 ### iOS
 
@@ -593,6 +616,7 @@ The plugin uses iOS's alternate app icons feature:
 - **iOS**: Works with both Swift Package Manager and CocoaPods (no extra configuration needed).
 - All activity aliases (Android) must target the same MainActivity
 - Only one icon can be active at a time
+- **Android**: Icon swaps are atomic with respect to process death — the target is always enabled before anything else is disabled, so the app can never end up with zero enabled launcher components
 
 ---
 

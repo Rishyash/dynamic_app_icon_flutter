@@ -10,10 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Encapsulates the "full reset" component-toggle algorithm: disable MainActivity and every
- * activity-alias under {@code ${applicationId}.MainActivity.*}, then enable exactly one. Used both
- * by the immediate MethodChannel path (for reads / iOS-parity behaviour) and by the deferred
- * service path that fires from onTaskRemoved.
+ * Encapsulates the component-toggle algorithm: enable exactly one activity-alias under {@code
+ * ${applicationId}.MainActivity.*} (or MainActivity itself for the default icon), then disable the
+ * rest. Used both by the immediate MethodChannel path (for reads / iOS-parity behaviour) and by
+ * the deferred service path that fires from onTaskRemoved.
  */
 final class IconSwapper {
   static final String MAIN_ACTIVITY_SUFFIX = ".MainActivity";
@@ -103,30 +103,27 @@ final class IconSwapper {
     PackageManager pm = context.getPackageManager();
     String packageName = context.getPackageName();
 
-    ComponentName mainActivity = new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX);
-    int mainState = pm.getComponentEnabledSetting(mainActivity);
-    if (mainState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        || mainState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
-      return null;
-    }
-
-    try {
-      ComponentName defaultComponent =
-          new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
-      pm.getActivityInfo(defaultComponent, 0);
-      int defaultState = pm.getComponentEnabledSetting(defaultComponent);
-      if (defaultState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+    ComponentName defaultComponent =
+        new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
+    if (componentExists(pm, defaultComponent)) {
+      // A `.default` alias owns the launcher entry, so MainActivity's own enabled state is never
+      // toggled and can't be used to detect the default icon — check the alias instead.
+      if (isEnabled(pm, defaultComponent)) {
         return null;
       }
-    } catch (PackageManager.NameNotFoundException ignored) {
-      // No `.default` alias declared — that's fine, MainActivity is the default.
+    } else {
+      // Legacy manifest: MainActivity itself doubles as the default icon.
+      ComponentName mainActivity =
+          new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX);
+      if (isEnabled(pm, mainActivity)) {
+        return null;
+      }
     }
 
     for (String iconName : getAvailableIcons(context)) {
       ComponentName iconComponent =
           new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + "." + iconName);
-      if (pm.getComponentEnabledSetting(iconComponent)
-          == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+      if (isEnabled(pm, iconComponent)) {
         return iconName;
       }
     }
@@ -134,8 +131,17 @@ final class IconSwapper {
   }
 
   /**
-   * Full-reset swap: disable MainActivity + all aliases, then enable the target (or re-enable
-   * MainActivity if iconName is null/empty). Safe to call from any thread.
+   * Swap the active launcher component. Enables the target FIRST, then disables the others —
+   * never the reverse — so there is no window where zero launcher components are enabled. That
+   * matters because {@link DynamicAppIconService} runs this from {@code onTaskRemoved}/{@code
+   * onDestroy}, i.e. exactly when the OS is most likely to kill the process; disabling everything
+   * before enabling the target would risk bricking the app (no launchable component) if the
+   * process died mid-sequence. Safe to call from any thread.
+   *
+   * <p>When the manifest declares a dedicated {@code .default} activity-alias, that alias (not
+   * {@code MainActivity}) represents the default icon and MainActivity is never toggled — keeping
+   * its deep-link/App-Link intent-filters permanently active regardless of which icon is showing.
+   * Without a {@code .default} alias, MainActivity itself is toggled as before (legacy manifests).
    */
   static void applyIcon(Context context, String iconName) {
     PackageManager pm = context.getPackageManager();
@@ -145,56 +151,72 @@ final class IconSwapper {
     ComponentName mainActivity = new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX);
     ComponentName defaultComponent =
         new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + DEFAULT_ALIAS_SUFFIX);
+    boolean hasDefaultAlias = componentExists(pm, defaultComponent);
+    ComponentName defaultTarget = hasDefaultAlias ? defaultComponent : mainActivity;
 
-    try {
-      pm.getActivityInfo(defaultComponent, 0);
-      pm.setComponentEnabledSetting(
-          defaultComponent,
-          PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-          PackageManager.DONT_KILL_APP);
-    } catch (PackageManager.NameNotFoundException ignored) {
-      // No `.default` alias — nothing to disable.
+    ComponentName target;
+    if (iconName == null || iconName.isEmpty()) {
+      target = defaultTarget;
+    } else {
+      if (!availableIcons.contains(iconName)) {
+        throw new IllegalArgumentException(
+            "Icon '" + iconName + "' not found. Available icons: " + availableIcons);
+      }
+      target = new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + "." + iconName);
     }
 
+    // 1. Enable the target first — guarantees at least one enabled launcher component at all times.
     pm.setComponentEnabledSetting(
-        mainActivity,
-        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-        PackageManager.DONT_KILL_APP);
+        target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
 
+    // 2. Disable the default component, unless it *is* the target or it's MainActivity without a
+    // dedicated `.default` alias (in which case MainActivity must stay untouched).
+    if (!target.equals(defaultTarget) && (hasDefaultAlias || !defaultTarget.equals(mainActivity))) {
+      pm.setComponentEnabledSetting(
+          defaultTarget,
+          PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+          PackageManager.DONT_KILL_APP);
+    }
+
+    // 3. Disable every other alternate icon alias.
     for (String availableIcon : availableIcons) {
       ComponentName iconComponent =
           new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + "." + availableIcon);
-      pm.setComponentEnabledSetting(
-          iconComponent,
-          PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-          PackageManager.DONT_KILL_APP);
-    }
-
-    if (iconName == null || iconName.isEmpty()) {
-      pm.setComponentEnabledSetting(
-          mainActivity,
-          PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-          PackageManager.DONT_KILL_APP);
-      return;
-    }
-
-    boolean iconExists = false;
-    for (String availableIcon : availableIcons) {
-      if (availableIcon.equals(iconName)) {
-        iconExists = true;
-        break;
+      if (!iconComponent.equals(target)) {
+        pm.setComponentEnabledSetting(
+            iconComponent,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP);
       }
     }
-    if (!iconExists) {
-      throw new IllegalArgumentException(
-          "Icon '" + iconName + "' not found. Available icons: " + availableIcons);
-    }
 
-    ComponentName iconComponent =
-        new ComponentName(packageName, packageName + MAIN_ACTIVITY_SUFFIX + "." + iconName);
-    pm.setComponentEnabledSetting(
-        iconComponent,
-        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-        PackageManager.DONT_KILL_APP);
+    // 4. Self-healing safety net: if nothing ended up enabled — shouldn't happen given the
+    // ordering above, but guards against a concurrent toggle racing this method — force the
+    // default component back on rather than leaving the app with no launcher entry at all.
+    if (!isEnabled(pm, target) && !isEnabled(pm, defaultTarget)) {
+      pm.setComponentEnabledSetting(
+          defaultTarget,
+          PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+          PackageManager.DONT_KILL_APP);
+    }
+  }
+
+  private static boolean componentExists(PackageManager pm, ComponentName component) {
+    try {
+      // MATCH_DISABLED_COMPONENTS is required here — without it, getActivityInfo throws
+      // NameNotFoundException for a *disabled* component even though it's declared in the
+      // manifest, which would make this return false as soon as the `.default` alias gets
+      // disabled by the first swap (i.e. always, after the first call).
+      pm.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS);
+      return true;
+    } catch (PackageManager.NameNotFoundException e) {
+      return false;
+    }
+  }
+
+  private static boolean isEnabled(PackageManager pm, ComponentName component) {
+    int state = pm.getComponentEnabledSetting(component);
+    return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
   }
 }
