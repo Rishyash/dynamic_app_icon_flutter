@@ -141,7 +141,8 @@ final class IconSwapper {
    * <p>When the manifest declares a dedicated {@code .default} activity-alias, that alias (not
    * {@code MainActivity}) represents the default icon and MainActivity is never toggled — keeping
    * its deep-link/App-Link intent-filters permanently active regardless of which icon is showing.
-   * Without a {@code .default} alias, MainActivity itself is toggled as before (legacy manifests).
+   * Without a {@code .default} alias, MainActivity itself doubles as the default icon and is
+   * toggled just like any other alias (legacy manifests).
    */
   static void applyIcon(Context context, String iconName) {
     PackageManager pm = context.getPackageManager();
@@ -169,9 +170,8 @@ final class IconSwapper {
     pm.setComponentEnabledSetting(
         target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
 
-    // 2. Disable the default component, unless it *is* the target or it's MainActivity without a
-    // dedicated `.default` alias (in which case MainActivity must stay untouched).
-    if (!target.equals(defaultTarget) && (hasDefaultAlias || !defaultTarget.equals(mainActivity))) {
+    // 2. Disable the default component, unless it *is* the target.
+    if (!target.equals(defaultTarget)) {
       pm.setComponentEnabledSetting(
           defaultTarget,
           PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
